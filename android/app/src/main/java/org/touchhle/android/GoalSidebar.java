@@ -52,6 +52,8 @@ final class GoalSidebar extends View {
             setVisibility(GONE);
             return;
         }
+        // A heartbeat still renews receivedAt above, but need not reorder/redraw.
+        if (value.equals(payload) && getVisibility() == VISIBLE) return;
         String[] next = value.split("\t", -1);
         if (next.length != 6) { setVisibility(GONE); return; }
         if (!value.equals(payload)) {
@@ -59,8 +61,10 @@ final class GoalSidebar extends View {
             fields = next;
             invalidate();
         }
-        setVisibility(VISIBLE);
-        bringToFront();
+        if (getVisibility() != VISIBLE) {
+            setVisibility(VISIBLE);
+            bringToFront();
+        }
     }
 
     void hideStale(boolean blocked) {

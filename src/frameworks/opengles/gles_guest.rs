@@ -26,6 +26,18 @@ use crate::Environment;
 
 use std::slice::from_raw_parts;
 
+fn world_hd_state(env: &mut Environment) -> Option<std::rc::Rc<std::cell::RefCell<crate::world_hd::State>>> {
+    if !env.options.world06_hd && !env.options.player_hd && !env.options.room_hd { return None; }
+    let context = (*env.framework_state.opengles.current_ctx_for_thread(env.current_thread))?;
+    Some(env.objc.borrow::<EAGLContextHostObject>(context).world_hd.clone())
+}
+
+fn restore_world_hd(env: &mut Environment, target: GLenum) {
+    if let Some(state) = world_hd_state(env) {
+        with_ctx_and_mem(env, |gles, _| unsafe { state.borrow_mut().restore_bound(gles, target); });
+    }
+}
+
 // These types are the same size in guest code (32-bit) and host code (64-bit).
 use crate::gles::gles11_raw::types::{
     GLbitfield, GLboolean, GLclampf, GLclampx, GLenum, GLfixed, GLfloat, GLint, GLsizei, GLubyte,
@@ -945,9 +957,11 @@ fn glGenTextures(env: &mut Environment, n: GLsizei, textures: MutPtr<GLuint>) {
     })
 }
 fn glDeleteTextures(env: &mut Environment, n: GLsizei, textures: ConstPtr<GLuint>) {
+    let hd = world_hd_state(env);
     with_ctx_and_mem(env, |gles, mem| {
         let n_usize: GuestUSize = n.try_into().unwrap();
         let textures = mem.ptr_at(textures, n_usize);
+        if let Some(hd) = hd { hd.borrow_mut().delete(unsafe { from_raw_parts(textures, n_usize as usize) }); }
         unsafe { gles.DeleteTextures(n, textures) }
     })
 }
@@ -1060,6 +1074,13 @@ fn glTexImage2D(
     type_: GLenum,
     pixels: ConstVoidPtr,
 ) {
+    let hd = world_hd_state(env);
+    let hd_modes = (env.options.world06_hd, env.options.player_hd, env.options.room_hd);
+    let trace = crate::texture_trace::event(env.options.trace_textures);
+    let thread = env.current_thread;
+    let context = if trace {
+        *env.framework_state.opengles.current_ctx_for_thread(thread)
+    } else { None };
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let pixels = if pixels.is_null() {
             std::ptr::null()
@@ -1068,6 +1089,34 @@ fn glTexImage2D(
             let size = image_size_estimate(pixel_count, format, type_);
             mem.ptr_at(pixels.cast::<u8>(), size).cast::<GLvoid>()
         };
+        if trace {
+            let mut texture = 0;
+            let mut alignment = 0;
+            gles.GetIntegerv(gles11::TEXTURE_BINDING_2D, &mut texture);
+            gles.GetIntegerv(gles11::UNPACK_ALIGNMENT, &mut alignment);
+            let mut digest = String::from("not-hashed");
+            let channels = if type_ != gles11::UNSIGNED_BYTE { 0 }
+                else if format == gles11::RGBA { 4 } else if format == gles11::RGB { 3 } else { 0 };
+            let reason = if pixels.is_null() { "null-allocation" } else {
+                match crate::texture_trace::layout(width, height, channels, alignment) {
+                    // The existing upload validates a tightly packed span only.
+                    // Do not extend that pointer's readable range in diagnostics.
+                    Ok(layout) if layout.stride != layout.row_bytes => "padded-rows-not-captured",
+                    Ok(layout) if !crate::texture_trace::hash_budget(layout.span, width, height) => "hash-budget-exhausted",
+                    Ok(layout) => {
+                        use sha1::{Digest, Sha1};
+                        digest = format!("{:x}", Sha1::digest(from_raw_parts(pixels.cast::<u8>(), layout.span)));
+                        "hashed"
+                    }
+                    Err(reason) => reason,
+                }
+            };
+            log_no_panic!("texture-trace full thread={thread} context={context:?} texture={texture} target={target:#x} level={level} size={width}x{height} internal={internalformat:#x} format={format:#x} type={type_:#x} alignment={alignment} sha1={digest} reason={reason}");
+        }
+        if let Some(hd) = hd {
+            if hd.borrow_mut().upload(gles, target, level, internalformat, width, height,
+                border, format, type_, pixels, hd_modes) { return; }
+        }
         gles.TexImage2D(
             target,
             level,
@@ -1093,10 +1142,21 @@ fn glTexSubImage2D(
     type_: GLenum,
     pixels: ConstVoidPtr,
 ) {
+    restore_world_hd(env, target);
+    let trace = crate::texture_trace::event(env.options.trace_textures);
+    let thread = env.current_thread;
+    let context = if trace {
+        *env.framework_state.opengles.current_ctx_for_thread(thread)
+    } else { None };
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let pixel_count: GuestUSize = width.checked_mul(height).unwrap().try_into().unwrap();
         let size = image_size_estimate(pixel_count, format, type_);
         let pixels = tex_sub_image_pixels(mem, pixels, size);
+        if trace {
+            let mut texture = 0;
+            gles.GetIntegerv(gles11::TEXTURE_BINDING_2D, &mut texture);
+            log_no_panic!("texture-trace sub thread={thread} context={context:?} texture={texture} target={target:#x} level={level} offset={xoffset},{yoffset} size={width}x{height} format={format:#x} type={type_:#x}");
+        }
         gles.TexSubImage2D(
             target, level, xoffset, yoffset, width, height, format, type_, pixels,
         )
@@ -1104,7 +1164,7 @@ fn glTexSubImage2D(
 }
 
 fn tex_sub_image_pixels(mem: &Mem, pixels: ConstVoidPtr, size: GuestUSize) -> *const GLvoid {
-    if size == 0 {
+    if size == 0 || pixels.is_null() {
         std::ptr::null()
     } else {
         mem.ptr_at(pixels.cast::<u8>(), size).cast::<GLvoid>()
@@ -1130,10 +1190,9 @@ mod tex_sub_image_tests {
     }
 
     #[test]
-    #[should_panic(expected = "Attempted null-page access")]
-    fn nonzero_upload_still_rejects_null_pixels() {
+    fn nonzero_upload_preserves_upstream_null_pixels() {
         let mem = mem_with_null_page();
-        tex_sub_image_pixels(&mem, ConstVoidPtr::null(), 1);
+        assert!(tex_sub_image_pixels(&mem, ConstVoidPtr::null(), 1).is_null());
     }
 }
 
@@ -1148,10 +1207,21 @@ fn glCompressedTexImage2D(
     image_size: GLsizei,
     data: ConstVoidPtr,
 ) {
+    restore_world_hd(env, target);
+    let trace = crate::texture_trace::event(env.options.trace_textures);
+    let thread = env.current_thread;
+    let context = if trace {
+        *env.framework_state.opengles.current_ctx_for_thread(thread)
+    } else { None };
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let data = mem
             .ptr_at(data.cast::<u8>(), image_size.try_into().unwrap())
             .cast();
+        if trace {
+            let mut texture = 0;
+            gles.GetIntegerv(gles11::TEXTURE_BINDING_2D, &mut texture);
+            log_no_panic!("texture-trace compressed thread={thread} context={context:?} texture={texture} target={target:#x} level={level} size={width}x{height} internal={internalformat:#x} bytes={image_size}");
+        }
         gles.CompressedTexImage2D(
             target,
             level,
@@ -1175,6 +1245,7 @@ fn glCopyTexImage2D(
     height: GLsizei,
     border: GLint,
 ) {
+    restore_world_hd(env, target);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
         gles.CopyTexImage2D(target, level, internalformat, x, y, width, height, border)
     })
@@ -1190,6 +1261,7 @@ fn glCopyTexSubImage2D(
     width: GLsizei,
     height: GLsizei,
 ) {
+    restore_world_hd(env, target);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
         gles.CopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height)
     })
@@ -1330,7 +1402,11 @@ fn glFramebufferTexture2DOES(
     texture: GLuint,
     level: i32,
 ) {
+    let hd = world_hd_state(env);
     with_ctx_and_mem(env, |gles, _mem| unsafe {
+        if textarget == gles11::TEXTURE_2D {
+            if let Some(hd) = hd { hd.borrow_mut().restore(gles, texture); }
+        }
         gles.FramebufferTexture2DOES(target, attachment, textarget, texture, level)
     })
 }
@@ -1383,6 +1459,7 @@ fn glDeleteRenderbuffersOES(env: &mut Environment, n: GLsizei, renderbuffers: Co
     })
 }
 fn glGenerateMipmapOES(env: &mut Environment, target: GLenum) {
+    restore_world_hd(env, target);
     with_ctx_and_mem(env, |gles, _mem| unsafe { gles.GenerateMipmapOES(target) })
 }
 

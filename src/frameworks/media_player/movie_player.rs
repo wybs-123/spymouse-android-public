@@ -243,7 +243,6 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (())setFullscreen:(bool)fullsreen {
     todo_objc_setter!(this, fullsreen);
 }
-
 - (id)view {
     nil // TODO
 }

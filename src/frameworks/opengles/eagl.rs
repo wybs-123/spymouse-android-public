@@ -64,6 +64,7 @@ pub(super) struct EAGLContextHostObject {
     /// Mapping of OpenGL ES renderbuffer names to `EAGLDrawable` instances
     /// (always `CAEAGLLayer*`). Retains the instance so it won't dangle.
     renderbuffer_drawable_bindings: Rc<RefCell<HashMap<GLuint, id>>>,
+    pub(super) world_hd: Rc<RefCell<crate::world_hd::State>>,
     fps_counter: Option<FpsCounter>,
     next_frame_due: Option<Instant>,
     presentation_texture: Option<PresentationTexture>,
@@ -88,6 +89,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     let host_object = Box::new(EAGLContextHostObject {
         gles_ctx: None,
         renderbuffer_drawable_bindings: Rc::new(RefCell::new(HashMap::new())),
+        world_hd: Rc::default(),
         fps_counter: None,
         next_frame_due: None,
         presentation_texture: None,
@@ -157,6 +159,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     env.window.as_mut().unwrap().set_share_with_current_context(false);
 
     env.objc.borrow_mut::<EAGLContextHostObject>(this).renderbuffer_drawable_bindings = env.objc.borrow::<EAGLContextHostObject>(group).renderbuffer_drawable_bindings.clone();
+    env.objc.borrow_mut::<EAGLContextHostObject>(this).world_hd = env.objc.borrow::<EAGLContextHostObject>(group).world_hd.clone();
     this
 }
 
@@ -311,6 +314,15 @@ pub const CLASSES: ClassExports = objc_classes! {
         return false;
     };
 
+    // Entry here excludes binding/path discovery. Invalid drawables are not
+    // samples; record this boundary explicitly when analysing these traces.
+    let trace_path = if drawable == fullscreen_layer { crate::present_trace::Path::Fast }
+        else if fullscreen_layer != nil { crate::present_trace::Path::Skip }
+        else { crate::present_trace::Path::Readback };
+    let trace = crate::present_trace_runtime::begin(env.options.trace_present,
+        || crate::paths::user_data_base_path().into_owned(), env.current_thread,
+        this.to_bits() as u64, trace_path);
+
     // We're presenting to the opaque CAEAGLLayer that covers the screen.
     // We can use the fast path where we skip composition and present directly.
     if drawable == fullscreen_layer {
@@ -321,7 +333,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         );
         // re-borrow
         unsafe {
-            present_renderbuffer(env);
+            present_renderbuffer(env, trace);
         }
     } else {
         if fullscreen_layer != nil {
@@ -336,8 +348,11 @@ pub const CLASSES: ClassExports = objc_classes! {
                 renderbuffer,
             );
             if let Some(sleep_for) = crate::frame_pacing::remaining_wait(frame_deadline, Instant::now()) {
+                let start = crate::present_trace_runtime::timestamp(trace);
                 env.sleep(sleep_for);
+                crate::present_trace_runtime::span(trace, crate::present_trace::Segment::Yield, start, Some(sleep_for.as_micros() as u64));
             }
+            crate::present_trace_runtime::finish(trace);
             return true;
         }
 
@@ -353,12 +368,15 @@ pub const CLASSES: ClassExports = objc_classes! {
         );
         let pixels_vec = get_pixels_vec_for_presenting(env, drawable);
         // re-borrow
+        let read_start = crate::present_trace_runtime::timestamp(trace);
         let (pixels_vec, width, height) = {
             let mut gles = super::sync_context(&mut env.framework_state.opengles, &mut env.objc, env.window.as_mut().unwrap(), env.current_thread);
             unsafe {
                 read_renderbuffer(gles.as_mut(), pixels_vec)
             }
         };
+        // Includes read_renderbuffer FBO setup/teardown, not just ReadPixels.
+        crate::present_trace_runtime::span(trace, crate::present_trace::Segment::ReadPixels, read_start, None);
         present_pixels(env, drawable, pixels_vec, width, height);
     }
 
@@ -366,8 +384,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     // the interval. Recheck the absolute target rather than sleeping the stale
     // duration that was calculated before presentation.
     if let Some(sleep_for) = crate::frame_pacing::remaining_wait(frame_deadline, Instant::now()) {
+        let start = crate::present_trace_runtime::timestamp(trace);
         env.sleep(sleep_for);
+        crate::present_trace_runtime::span(trace, crate::present_trace::Segment::Yield, start, Some(sleep_for.as_micros() as u64));
     }
+
+    crate::present_trace_runtime::finish(trace);
 
     true
 }
@@ -558,7 +580,7 @@ unsafe fn read_renderbuffer(gles: &mut dyn GLES, mut pixel_buffer: Vec<u8>) -> (
 /// (which should be provided by the app) to a texture and presents it with
 /// [present_frame], trying to avoid noticeably modifying OpenGL ES state while
 /// doing so. The front and back buffers are then swapped.
-unsafe fn present_renderbuffer(env: &mut Environment) {
+unsafe fn present_renderbuffer(env: &mut Environment, trace: Option<crate::present_trace::Token>) {
     // Save these for when we need to draw the frame
     let viewport = env.window.as_mut().unwrap().viewport();
     let rotation_matrix = env.window.as_mut().unwrap().rotation_matrix();
@@ -648,7 +670,9 @@ unsafe fn present_renderbuffer(env: &mut Environment) {
         name
     };
     gles.BindTexture(gles11::TEXTURE_2D, texture);
+    let copy_start = crate::present_trace_runtime::timestamp(trace);
     gles.CopyTexSubImage2D(gles11::TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    crate::present_trace_runtime::span(trace, crate::present_trace::Segment::CopyTex, copy_start, None);
 
     // Clean up the framebuffer object since we no longer need it.
     // This also sets the framebuffer bindings back to zero, so rendering
@@ -788,7 +812,9 @@ unsafe fn present_renderbuffer(env: &mut Environment) {
 
     // SDL2's documentation warns 0 should be bound to the draw framebuffer
     // when swapping the window, so this is the perfect moment.
+    let swap_start = crate::present_trace_runtime::timestamp(trace);
     env.window.as_ref().unwrap().swap_window();
+    crate::present_trace_runtime::span(trace, crate::present_trace::Segment::HostSwap, swap_start, None);
 
     let mut gles_boxed = gles_ctx.make_current(env.window.as_mut().unwrap());
     let gles = gles_boxed.as_mut();

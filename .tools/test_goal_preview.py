@@ -7,6 +7,17 @@ from test_original_timer import machine, word, run_until, SCRATCH
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_LR, UC_ARM_REG_R10, UC_ARM_REG_SP
 
 class Preview(unittest.TestCase):
+    def test_original_button_sound_arguments(self):
+        from unicorn.arm_const import UC_ARM_REG_R5, UC_ARM_REG_R2
+        for sound in (-2, -1, 7):
+            u=machine(); item=SCRATCH+0x1000; slot=SCRATCH+0x2000; manager=SCRATCH+0x3000
+            word(u,item+0x94,sound); word(u,0x5669b4,slot); word(u,slot,manager); word(u,0x5f1600,42)
+            u.reg_write(UC_ARM_REG_R5,item)
+            run_until(u,0x1d74b2,[0x136908,0x1d74f2])
+            if sound != -2:
+                self.assertEqual(u.reg_read(UC_ARM_REG_R0),manager)
+                self.assertEqual(u.reg_read(UC_ARM_REG_R1),42 if sound == -1 else sound)
+                self.assertEqual(u.reg_read(UC_ARM_REG_R2),0)
     def test_original_map_boss_atlas_branch(self):
         for kind in (0,1,2,3):
             u=machine(); record=SCRATCH+0x1000; output=SCRATCH+0x2000
@@ -25,9 +36,21 @@ class Preview(unittest.TestCase):
         self.assertIn('word(env, record + 0x3c)',source)
         self.assertIn('record_kind == 1',source)
         java=(ROOT/'android/app/src/main/java/org/touchhle/android/GoalPreview.java').read_text(encoding='utf-8')
-        self.assertIn('text.setTextSize(21)',java)
+        self.assertIn('bodyPaint.setTextSize(21)',java)
         self.assertIn('!boss && i<3',java)
-        self.assertIn('new Rect(296,0,370,46)',java)
+        self.assertIn('int nodeScale = mapNodes.getWidth() / 592;',java)
+        self.assertIn('new Rect(296*nodeScale,0,370*nodeScale,46*nodeScale)',java)
+        self.assertIn('new RectF(145,213,367,351)',java)
+        # Cell 4 of the eight-cell atlas must be selected at both resolutions.
+        from PIL import Image
+        for path, scale in [
+            ('android/app/src/main/assets/goal-preview/map_nodes.png', 1),
+            ('.tools/clarity-assets/world-batch-hd/ui/map_nodes.png', 2),
+        ]:
+            with self.subTest(path=path), Image.open(ROOT/path) as atlas:
+                self.assertEqual(atlas.size, (592*scale, 46*scale))
+                cell = atlas.width // 8
+                self.assertEqual((4*cell, 5*cell), (296*scale, 370*scale))
         self.assertIn('entranceAnimator.isRunning()',java)
         self.assertIn('stopEntrance();',java)
     def test_original_history_bytes_are_independent_and_read_only(self):

@@ -9,6 +9,18 @@ use super::ca_layer::CALayerHostObject;
 use crate::frameworks::core_graphics::{CGPoint, CGRect};
 use crate::objc::{id, msg, msg_class, nil, objc_classes, Class, ClassExports};
 use crate::Environment;
+use crate::present_route::{geometry_reason, Reason, ReportBudget};
+
+thread_local! {
+    static ROUTE_REPORTS: std::cell::RefCell<ReportBudget> = Default::default();
+}
+
+fn report_route(enabled: bool, layer: id, depth: usize, reason: Reason, details: impl FnOnce() -> String) {
+    if !enabled { return; }
+    if ROUTE_REPORTS.with(|b| b.borrow_mut().admit(true, layer.to_bits(), depth, reason)) {
+        log_no_panic!("present-route layer={layer:?} depth={depth} reason={reason:?} {}", details());
+    }
+}
 
 pub const CLASSES: ClassExports = objc_classes! {
 
@@ -47,6 +59,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 /// determine when that will happen.
 pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
     if env.options.force_composition {
+        report_route(env.options.trace_present, nil, 0, Reason::Forced, String::new);
         return nil;
     }
 
@@ -58,6 +71,7 @@ pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
         .rev()
         .find(|&window| !msg![env; window isHidden])
     else {
+        report_route(env.options.trace_present, nil, 0, Reason::NoWindow, String::new);
         return nil;
     };
 
@@ -67,6 +81,7 @@ pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
     };
 
     let mut layer: id = msg![env; top_window layer];
+    let mut depth = 0;
 
     // Descend through the hierarchy, looking only at the last layer in each
     // list of children, since that should be the one on top.
@@ -79,39 +94,49 @@ pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
         // This is stricter than it should be. In theory we should accumulate
         // the transforms and handle different anchor points etc, but real apps
         // probably only use this common case.
-        if layer_host_obj.bounds.size != screen_bounds.size
-            || layer_host_obj.bounds.origin != (CGPoint { x: 0.0, y: 0.0 })
-            || layer_host_obj.anchor_point != (CGPoint { x: 0.5, y: 0.5 })
-            || layer_host_obj.position
+        if let Some(reason) = geometry_reason([
+            layer_host_obj.bounds.size != screen_bounds.size,
+            layer_host_obj.bounds.origin != (CGPoint { x: 0.0, y: 0.0 }),
+            layer_host_obj.anchor_point != (CGPoint { x: 0.5, y: 0.5 }),
+            layer_host_obj.position
                 != (CGPoint {
                     x: screen_bounds.size.width / 2.0,
                     y: screen_bounds.size.height / 2.0,
-                })
-            || layer_host_obj.hidden
-            || layer_host_obj.opacity != 1.0
+                }),
+            layer_host_obj.hidden,
+            layer_host_obj.opacity != 1.0,
             // TODO: support affine transforms that result in a full-screen
             //       layer (typical example is 90° rotation).
-            || !layer_host_obj.affine_transform.is_identity()
-        {
+            !layer_host_obj.affine_transform.is_identity(),
+        ]) {
+            report_route(env.options.trace_present, layer, depth, reason, || format!(
+                "screen={screen_bounds:?} bounds={:?} anchor={:?} position={:?} hidden={} opacity={} transform={:?} children={}",
+                layer_host_obj.bounds, layer_host_obj.anchor_point, layer_host_obj.position,
+                layer_host_obj.hidden, layer_host_obj.opacity, layer_host_obj.affine_transform,
+                layer_host_obj.sublayers.len()));
             return nil;
         }
 
         if let Some(&next) = layer_host_obj.sublayers.last() {
             layer = next;
+            depth += 1;
         } else {
             break;
         }
     }
 
     if !env.objc.borrow::<CALayerHostObject>(layer).opaque {
+        report_route(env.options.trace_present, layer, depth, Reason::NotOpaque, String::new);
         return nil;
     }
 
     let ca_eagl_layer_class: Class = msg_class![env; CAEAGLLayer class];
     if !msg![env; layer isKindOfClass:ca_eagl_layer_class] {
+        report_route(env.options.trace_present, layer, depth, Reason::NotEagl, String::new);
         return nil;
     }
 
+    report_route(env.options.trace_present, layer, depth, Reason::Eligible, String::new);
     layer
 }
 

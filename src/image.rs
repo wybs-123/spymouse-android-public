@@ -36,6 +36,17 @@ const PNG_MAGIC_NUMBER: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 
 impl Image {
     pub fn from_bytes(bytes: &[u8]) -> Result<Image, String> {
+        Self::decode_bytes(bytes, true)
+    }
+
+    /// Isolated straight-alpha export for content-matched guest texture uploads.
+    /// Never exposes a straight-alpha Image to existing premultiplied consumers.
+    pub(crate) fn straight_rgba(bytes: &[u8]) -> Result<((u32, u32), Vec<u8>), String> {
+        let image = Self::decode_bytes(bytes, false)?;
+        Ok((image.dimensions(), image.pixels().to_vec()))
+    }
+
+    fn decode_bytes(bytes: &[u8], premultiply: bool) -> Result<Image, String> {
         let len: c_int = bytes.len().try_into().unwrap();
 
         let mut x: c_int = 0;
@@ -72,7 +83,7 @@ impl Image {
         let height: u32 = y.try_into().unwrap();
 
         // (Un-un-)premultiply pixels to match iPhone OS's image loading.
-        if bytes.starts_with(&PNG_MAGIC_NUMBER) {
+        if premultiply && bytes.starts_with(&PNG_MAGIC_NUMBER) {
             let len = width as usize * height as usize * 4;
             let pixels = unsafe { std::slice::from_raw_parts_mut(pixels, len) };
             let mut i = 0;

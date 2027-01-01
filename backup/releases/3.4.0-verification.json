@@ -1,0 +1,123 @@
+{
+  "version": "3.4.0",
+  "versionCode": 30400,
+  "package": "com.ea.spymouse_na",
+  "sha256": "1b22a2723f2087dffaa9b25ce674e1118c60e8b7f171bcf9158977462b884d6b",
+  "apk_bytes": 250219830,
+  "certificate_sha256": "630fa0cabc9eee7b64f92327d8bacb22ad773666cc398624ecbd4a2654b10ed5",
+  "signature_schemes": [
+    "v1",
+    "v2",
+    "v3"
+  ],
+  "zipalign_bytes": 4,
+  "debuggable": false,
+  "permissions": [
+    "android.permission.VIBRATE"
+  ],
+  "abis": [
+    "arm64-v8a"
+  ],
+  "apk_entries": 192,
+  "apk_assets": 166,
+  "ipa_entries": 4329,
+  "ipa_sha256": "e478d566eea1c072421fd74177b602c0605a46697656586f3673a426745699e9",
+  "preserved_apk_entries_excluding_signatures_and_bundle_and_digest": 187,
+  "preserved_payload_entries": 4329,
+  "removed_non_payload_entries": 21,
+  "native_sha256": {
+    "lib/arm64-v8a/libSDL2.so": "7c340d7fbd8ce9a1414c545812295a73f51963c696a8cd571fe6460ad25bcf01",
+    "lib/arm64-v8a/libc++_shared.so": "33f661fc80c90913fe365a2bb6ee0bb7ed4c01b9c797fcecf1e60070e00019d6",
+    "lib/arm64-v8a/libtouchHLE.so": "ec853df56b19a5c87e1d70d0fc36c5aef19a3d47f42fdef1aed684c967c01d29"
+  },
+  "historical_certificate_preserved": true,
+  "historical_signature_preserved": false,
+  "resigned": true,
+  "source_recompiled": false,
+  "device_tested_this_time": false,
+  "min_sdk": 21,
+  "target_sdk": 31,
+  "verified": "2027-01-01",
+  "build_tools": "35.0.0",
+  "v1_metadata_warnings": [
+    "META-INF/com/android/build/gradle/app-metadata.properties",
+    "META-INF/version-control-info.textproto"
+  ],
+  "tag": "v3.4.0",
+  "original_built": "2026-10-14",
+  "original_archive_checks": {
+    "verified": "2026-12-25",
+    "hd_batch_verified": 48,
+    "bounded_ipa_cases": 26,
+    "tests_passed": {
+      "python": {
+        "room_hd_activation": 2,
+        "world_hd_batch": 4,
+        "alert_dismiss": 1,
+        "upstream_030": 4,
+        "ui_draw_cache": 2,
+        "ui_revision": 5,
+        "goal_preview": 7,
+        "goal_hud_visibility": 1,
+        "level_names": 2,
+        "utf32_contract": 2,
+        "fullscreen_contract": 2,
+        "music_guest": 3,
+        "rating_guest": 2,
+        "strftime_date": 1,
+        "lifecycle_integration": 4,
+        "movie_layout": 1,
+        "movie_pool": 2,
+        "opensl_resume": 3,
+        "goal_text_encoding": 1
+      },
+      "rust": {
+        "world_hd_upload": 14,
+        "present_trace": 14
+      },
+      "bounded_cases": {
+        "timer": 123,
+        "goals": 466,
+        "completion": 5,
+        "hidden_exit_chain": 24
+      }
+    },
+    "lint": {
+      "tool": "standalone Android Lint 8.6.0",
+      "offline": true,
+      "platform_classpath": 36,
+      "compileSdk": 31,
+      "targetSdk": 31,
+      "minSdk": 21,
+      "fatal": {
+        "ExpiredTargetSdkVersion": 1
+      },
+      "errors": {
+        "MissingPermission": 24,
+        "NewApi": 10
+      },
+      "warnings": 47,
+      "passed": false,
+      "gradle_lint_vital_performed": false
+    }
+  },
+  "needs_device_regression": [
+    "upgrade preserving saves",
+    "launch and unlocks",
+    "HD rendering",
+    "background and restore",
+    "16 KiB pages"
+  ],
+  "native_pt_load_align": {
+    "lib/arm64-v8a/libSDL2.so": [
+      4096
+    ],
+    "lib/arm64-v8a/libc++_shared.so": [
+      4096
+    ],
+    "lib/arm64-v8a/libtouchHLE.so": [
+      16384
+    ]
+  },
+  "source_url": "https://github.com/wybs-123/spymouse-android-public/tree/v3.4.0"
+}

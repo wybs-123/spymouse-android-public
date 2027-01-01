@@ -658,12 +658,25 @@ fn strftime(
     assert_eq!(env.mem.read(ctype_locale), b'C');
 
     let time_val = env.mem.read(time_ptr);
+    let res = format_tm_bytes(&time_val, env.mem.cstr_at(format));
 
+    // The terminator must fit as well; never underflow max_size == 0 or
+    // report success after truncating the formatted date.
+    if res.len() >= max_size as usize {
+        return 0;
+    }
+    let dest_slice = env.mem.bytes_at_mut(s, res.len() as GuestUSize + 1);
+    dest_slice[..res.len()].copy_from_slice(&res);
+    dest_slice[res.len()] = 0;
+    res.len().try_into().unwrap()
+}
+
+fn format_tm_bytes(time_val: &tm, format: &[u8]) -> Vec<u8> {
     let mut res = Vec::<u8>::new();
 
     let mut format_char_idx = 0;
     loop {
-        let c = env.mem.read(format + format_char_idx);
+        let c = format.get(format_char_idx).copied().unwrap_or(0);
         format_char_idx += 1;
 
         if c == b'\0' {
@@ -674,10 +687,20 @@ fn strftime(
             continue;
         }
 
-        let specifier = env.mem.read(format + format_char_idx);
+        let specifier = format.get(format_char_idx).copied().unwrap_or(0);
         format_char_idx += 1;
 
         match specifier {
+            b'x' => {
+                // This implementation currently supports the C locale only.
+                // Its date representation is month/day/two-digit year.
+                let month = time_val.tm_mon + 1;
+                let day = time_val.tm_mday;
+                let year = time_val.tm_year + 1900;
+                assert!((1..=12).contains(&month));
+                assert!((1..=31).contains(&day));
+                res.extend_from_slice(format!("{month:02}/{day:02}/{:02}", year.rem_euclid(100)).as_bytes());
+            }
             b'm' => {
                 let month = time_val.tm_mon + 1;
                 assert!((1..=12).contains(&month));
@@ -755,18 +778,7 @@ fn strftime(
         }
     }
 
-    let middle = if ((max_size - 1) as usize) < res.len() {
-        &res[..(max_size - 1) as usize]
-    } else {
-        &res[..]
-    };
-
-    let dest_slice = env.mem.bytes_at_mut(s, max_size);
-    for (i, &byte) in middle.iter().chain(b"\0".iter()).enumerate() {
-        dest_slice[i] = byte;
-    }
-
-    res.len().try_into().unwrap()
+    res
 }
 
 pub const FUNCTIONS: FunctionExports = &[

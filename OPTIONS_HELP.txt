@@ -306,3 +306,38 @@ Display options:
         stack and branch based on the stack's content. There is normally
         no reason to enable this option. The number of bytes must be
         chosen carefully on a per-app basis.
+Diagnostic option: --trace-present (off by default). CPU wall-clock events only,
+not GPU execution time. Writes at most five present-trace-*.txt captures in the
+user-data directory, each capped at 16 MiB. Existing captures are never deleted.
+The SPYmouse test wrapper enables this only when enable-present-trace exists in
+its external files directory. Remove that opt-in file and restart to disable.
+Also logs up to 32 distinct fullscreen-route decisions per host thread to the
+normal log (layer/depth/first rejection reason and geometry). These first
+observations are NOT route-frequency counters. Rendering decisions are unchanged.
+
+Diagnostic option: --trace-textures (off by default). Logs at most 512 upload
+events per process; fingerprints tightly packed RGB8/RGBA8 uploads, at most
+16 MiB each. A 256 MiB hash budget is reserved for 1024x1024 chapter-atlas-sized
+uploads, separate from the 64 MiB budget for other sizes. Size is not identity.
+Skip reasons are logged; padded rows are not captured. No pixels are saved and no textures are
+changed. Timing collected with this enabled is not a performance benchmark.
+The SPYmouse test wrapper requires enable-texture-trace in its external files
+directory; remove that opt-in file and restart to disable.
+
+Experimental option: --spymouse-world06-hd (off by default). Content-matched
+2x replacement for three opaque world-six textures only. Uses packaged
+world06-hd assets, retains original upload padding/UV ratios, and falls back
+before partial writes or render-target use. Test wrapper requires the
+enable-world06-hd sentinel. Remove it and restart to return to original art.
+
+Experimental option: --spymouse-room-hd (off by default). Enables only the
+content-matched map10 RGB pilot. Requires room-hd/map10-hd-v2.png. Guest
+dimensions/UV ratios are preserved; CPU HD upload data is not persistently
+cached. Other room maps remain original until separately validated.
+
+Experimental option: --spymouse-player-hd (off by default). Content-matched
+idle/sniff v2 and run v1 RGBA replacements, preserving straight alpha and original UV
+ratios. Test wrapper requires enable-player-hd. Maximum texture dimensions
+must support 2048x1024 (idle), 4096x256 (sniff), or 1024x4096 (run);
+otherwise use original art. Run animation timing and frame order stay unchanged.
+Remove the sentinel and restart to disable. No animation timing/save changes.

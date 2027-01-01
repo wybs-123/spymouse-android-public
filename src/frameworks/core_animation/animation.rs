@@ -41,9 +41,9 @@ impl State {
         env: &mut Environment,
         layer: id,
     ) -> CALayerHostObject {
-        // Clone given layer
+        // Snapshot animated properties without deep-copying the framebuffer.
         let original = env.objc.borrow::<CALayerHostObject>(layer);
-        let mut presentation = original.clone();
+        let mut presentation = original.presentation_snapshot();
 
         // Loop over all animations and set the presentation layer's values
         let named_animations: Vec<(Option<String>, id)> = presentation

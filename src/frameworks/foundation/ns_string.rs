@@ -1089,8 +1089,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     //       "/var/automount”, or "/private” from the path
     assert!(!path.starts_with("/private"));
     assert!(!path.starts_with("/var/automount"));
-    // Empty components and references to the current directory are reduced by
-    // fs::resolve_path below for absolute paths.
+    // Normalize relative paths too, as upstream 0.3.0 does.
+    let path = path.replace("//", "/").replace("/./", "/");
     // Removing a trailing slash from the last component.
     let path = path_algorithms::trim_trailing_slashes(&path);
     // For absolute paths only, resolve references to the parent directory

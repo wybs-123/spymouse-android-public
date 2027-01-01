@@ -17,8 +17,8 @@ use crate::window::{get_preferred_country_codes, get_preferred_language_codes};
 use crate::Environment;
 
 const NSLocaleCountryCode: &str = "NSLocaleCountryCode";
-const NSLocaleIdentifier: &str = "NSLocaleIdentifier";
 const NSLocaleLanguageCode: &str = "NSLocaleLanguageCode";
+const NSLocaleIdentifier: &str = "NSLocaleIdentifier";
 
 pub const CONSTANTS: ConstantExports = &[
     (

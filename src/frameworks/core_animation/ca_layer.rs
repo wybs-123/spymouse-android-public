@@ -55,7 +55,8 @@ pub(super) struct CALayerHostObject {
     pub(super) contents: id,
     /// For CAEAGLLayer only
     pub(super) drawable_properties: id,
-    /// For CAEAGLLayer only (internal state for compositor)
+    /// For CAEAGLLayer only (internal state for compositor).
+    /// Original layer owns bytes; presentation_snapshot retains only Some/dimensions.
     pub(super) presented_pixels: Option<(Vec<u8>, u32, u32)>,
     /// Internal, only exposed when calling `drawLayer:inContext:`
     pub(super) cg_context: Option<CGContextRef>,
@@ -71,6 +72,37 @@ pub(super) struct CALayerHostObject {
 impl HostObject for CALayerHostObject {}
 
 impl CALayerHostObject {
+    /// Animation/composition needs presence and dimensions, not a second copy
+    /// of the CPU framebuffer. Uploads always read the original layer's pixels.
+    /// Explicit fields prevent accidentally restoring a deep clone via ..clone().
+    pub(super) fn presentation_snapshot(&self) -> Self {
+        Self {
+            delegate: self.delegate,
+            sublayers: self.sublayers.clone(),
+            superlayer: self.superlayer,
+            bounds: self.bounds,
+            position: self.position,
+            anchor_point: self.anchor_point,
+            affine_transform: self.affine_transform,
+            hidden: self.hidden,
+            opaque: self.opaque,
+            opacity: self.opacity,
+            background_color: self.background_color,
+            corner_radius: self.corner_radius,
+            needs_display: self.needs_display,
+            needs_display_on_bounds_change: self.needs_display_on_bounds_change,
+            contents: self.contents,
+            drawable_properties: self.drawable_properties,
+            presented_pixels: self.presented_pixels.as_ref().map(|(_, w, h)| (Vec::new(), *w, *h)),
+            cg_context: self.cg_context,
+            gles_texture: self.gles_texture,
+            gles_texture_is_up_to_date: self.gles_texture_is_up_to_date,
+            presented_texture_storage: self.presented_texture_storage,
+            animations: self.animations.clone(),
+            anonymous_animations: self.anonymous_animations.clone(),
+        }
+    }
+
     /// Internal helper method: generate a transformation matrix to transform
     /// from the superlayer's co-ordinate space (the space that the layer's
     /// position is specified in) to the layer's internal co-ordinate space

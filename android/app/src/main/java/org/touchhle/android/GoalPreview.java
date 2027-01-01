@@ -9,7 +9,7 @@ import android.view.animation.OvershootInterpolator;
 
 /** Modal preview using the original iPad pause backing and achievement badges. */
 final class GoalPreview extends View {
-    interface Answer { void accept(String token, boolean start); }
+    interface Answer { void accept(String token, boolean start, boolean audible); }
     private final Answer answer;
     private final Bitmap backing, button, buttonOver, back, backOver, mapNodes;
     private final Bitmap[][] icons = new Bitmap[30][2];
@@ -24,18 +24,34 @@ final class GoalPreview extends View {
     private boolean boss;
     private float entrance = 1;
     private ValueAnimator entranceAnimator;
+    private final StaticLayout[] requirementLayouts = new StaticLayout[3];
+    private final int[] goalKinds = new int[3];
+    private final boolean[] goalDone = new boolean[3];
     GoalPreview(Context context, Answer answer) {
         super(context); this.answer = answer;
-        backing = load("goal-preview/popup_pause_2.png");
-        button = load("goal-preview/btn_play.png");
-        buttonOver = load("goal-preview/btn_play_over.png");
-        back = load("goal-preview/btn_back.png");
-        backOver = load("goal-preview/btn_back_over.png");
-        mapNodes = load("goal-preview/map_nodes.png");
+        Bitmap hdBacking = BuildConfig.SPY_MOUSE_BUNDLED && !BuildConfig.SPY_MOUSE_HIDDEN_ROUTES
+                ? load("clarity-preview/popup_pause_2-hd.png") : null;
+        // Keep the original logical rectangle and touch geometry at either resolution.
+        backing = hdBacking != null ? hdBacking : load("goal-preview/popup_pause_2.png");
+        button = loadPilotButton("btn_play");
+        buttonOver = loadPilotButton("btn_play_over");
+        back = loadPilotButton("btn_back");
+        backOver = loadPilotButton("btn_back_over");
+        Bitmap hdNodes = BuildConfig.SPY_MOUSE_BUNDLED && !BuildConfig.SPY_MOUSE_HIDDEN_ROUTES
+                ? load("world-batch-hd/ui/map_nodes.png") : null;
+        mapNodes = hdNodes != null && hdNodes.getWidth() == 1184 && hdNodes.getHeight() == 92
+                ? hdNodes : load("goal-preview/map_nodes.png");
         for (int k=0;k<30;k++) for (int s=0;s<2;s++) icons[k][s]=load("goal-ui/"+k+"_"+s+".png");
         text.setTypeface(Typeface.createFromAsset(context.getAssets(), "goal-ui/SPYmouse_efigs.ttf"));
         setClickable(true); setFocusable(true); setVisibility(GONE);
         setContentDescription("关卡成就预览，左上返回，底部进入游戏");
+    }
+    private Bitmap loadPilotButton(String name) {
+        if (BuildConfig.SPY_MOUSE_BUNDLED && !BuildConfig.SPY_MOUSE_HIDDEN_ROUTES) {
+            Bitmap hd = load("clarity-preview/" + name + "-hd-v3.png");
+            if (hd != null) return hd;
+        }
+        return load("goal-preview/" + name + ".png");
     }
     private Bitmap load(String path) {
         try (java.io.InputStream stream=getContext().getAssets().open(path)) { return BitmapFactory.decodeStream(stream); }
@@ -46,6 +62,7 @@ final class GoalPreview extends View {
         if (next.length != 7 && next.length != 8 && next.length != 9) return;
         stopEntrance();
         token=next[0]; fields=next; pressed=0; boss=next.length>=8 && "B".equals(next[7]);
+        prepareRequirements();
         android.util.Log.i("GoalPreview","Preview fields="+next.length+", boss="+boss+", token="+token);
         setContentDescription(boss?"Boss 关卡预览，左上返回，底部进入游戏":"关卡成就预览，左上返回，底部进入游戏");
         entrance=0;
@@ -56,14 +73,38 @@ final class GoalPreview extends View {
         entranceAnimator.addUpdateListener(a->{entrance=(float)a.getAnimatedValue();invalidate();});
         entranceAnimator.start();
     }
+    private void prepareRequirements() {
+        // Layout in logical coordinates once per opening. The entrance animation
+        // scales the canvas, not the text metrics. Do not share the mutable label paint.
+        for (int i = 0; i < 3; i++) {
+            requirementLayouts[i] = null;
+            goalKinds[i] = -1;
+            goalDone[i] = false;
+            if (boss) continue;
+            String[] mark = fields[1 + i * 2].split(":", -1);
+            if (mark.length == 2) {
+                try { goalKinds[i] = Integer.parseInt(mark[1]); }
+                catch (NumberFormatException ignored) { }
+                goalDone[i] = "A".equals(mark[0]);
+            }
+            if (goalKinds[i] < 0 || goalKinds[i] >= 30) continue;
+            String requirement = fields[2 + i * 2].isEmpty() ? "要求暂不可用" : fields[2 + i * 2];
+            TextPaint bodyPaint = new TextPaint(text);
+            bodyPaint.setTextSize(21);
+            bodyPaint.setColor(0xff604429);
+            requirementLayouts[i] = StaticLayout.Builder.obtain(requirement, 0, requirement.length(), bodyPaint, 340)
+                    .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build();
+        }
+    }
     private void stopEntrance() {
         if(entranceAnimator!=null){entranceAnimator.cancel();entranceAnimator=null;}
     }
-    void cancel() { finish(false); }
-    private void finish(boolean start) {
+    void cancel() { finish(false, false); }
+    private void finish(boolean start) { finish(start, true); }
+    private void finish(boolean start, boolean audible) {
         if (token == null) return;
         String active=token; token=null; pressed=0; stopEntrance();
-        setVisibility(GONE); answer.accept(active,start);
+        setVisibility(GONE); answer.accept(active,start,audible);
     }
     private void label(Canvas c,String value,float x,float y,int color,float size) {
         text.setColor(color);text.setTextSize(size);c.drawText(value,x,y,text);
@@ -85,21 +126,18 @@ final class GoalPreview extends View {
         c.drawText(title,256-text.measureText(title)/2,94,text);
         if(boss && mapNodes!=null) {
             // Original map_nodes atlas: eight 74 x 46 cells; cell 4 is the boss button.
-            c.drawBitmap(mapNodes,new Rect(296,0,370,46),new RectF(145,213,367,351),paint);
+            int nodeScale = mapNodes.getWidth() / 592;
+            c.drawBitmap(mapNodes,new Rect(296*nodeScale,0,370*nodeScale,46*nodeScale),new RectF(145,213,367,351),paint);
         }
         for(int i=0;!boss && i<3;i++) {
-            String[] mark=fields[1+i*2].split(":",-1);
-            int kind=-1;try{kind=Integer.parseInt(mark[1]);}catch(Exception ignored){}
-            boolean done=mark.length==2&&"A".equals(mark[0]);
+            int kind=goalKinds[i];
+            boolean done=goalDone[i];
             float y=163+i*88;
             if(kind<0||kind>=30){label(c,"本关无此项成就",115,y+30,0xff806343,18);continue;}
             Bitmap icon=icons[kind][done?1:0];
             if(icon!=null)c.drawBitmap(icon,null,new RectF(39,y-7,107,y+61),paint);
             label(c,done?"已完成":"未完成",119,y+9,done?0xffa46a13:0xff806343,15);
-            text.setTextSize(21);text.setColor(0xff604429);
-            String requirement=fields[2+i*2].isEmpty()?"要求暂不可用":fields[2+i*2];
-            StaticLayout lines=StaticLayout.Builder.obtain(requirement,0,requirement.length(),text,340)
-                .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build();
+            StaticLayout lines=requirementLayouts[i];
             c.save();c.translate(119,y+20);lines.draw(c);c.restore();
         }
         Bitmap playImage=pressed==1 && buttonOver!=null?buttonOver:button;

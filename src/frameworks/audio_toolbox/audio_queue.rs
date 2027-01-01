@@ -128,6 +128,7 @@ const kAudioQueueErr_InvalidBuffer: OSStatus = -66687;
 const kAudioQueueErr_InvalidPropertySize: OSStatus = -66683;
 const kAudioQueueErr_BufferInQueue: OSStatus = -66679;
 const kAudioQueueErr_CannotStart: OSStatus = -66681;
+const kAudioQueueErr_InvalidDevice: OSStatus = -66680;
 
 pub fn AudioQueueNewOutput(
     env: &mut Environment,
@@ -509,12 +510,11 @@ fn AudioQueueSetProperty(
             );
             0
         }
-        _ => unimplemented!(
-            "AudioQueueSetProperty({}, {:?}, {})",
-            debug_fourcc(in_property_id),
-            in_data,
-            in_data_size
-        ),
+        _ => {
+            log!("Unsupported AudioQueueSetProperty({}, {:?}, {})",
+                debug_fourcc(in_property_id), in_data, in_data_size);
+            kAudioQueueErr_InvalidDevice
+        },
     }
 }
 

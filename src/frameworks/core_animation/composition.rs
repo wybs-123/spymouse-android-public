@@ -120,6 +120,9 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
         .composition
         .recomposite_next = new_recomposite_next;
 
+    let trace = crate::present_trace_runtime::begin(env.options.trace_present,
+        || crate::paths::user_data_base_path().into_owned(), env.current_thread,
+        0, crate::present_trace::Path::Compositor);
     let window_layers: Vec<id> = windows
         .into_iter()
         .map(|window| {
@@ -370,9 +373,13 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
         );
     }
     std::mem::drop(gles);
+    let swap_start = crate::present_trace_runtime::timestamp(trace);
     window.swap_window();
+    crate::present_trace_runtime::span(trace, crate::present_trace::Segment::HostSwap, swap_start, None);
 
     animation_state.update_started_and_finished_animations(env);
+
+    crate::present_trace_runtime::finish(trace);
 
     new_recomposite_next
 }
@@ -670,6 +677,7 @@ const INDICES_PER_9PATCH: usize = SQUARE_INDICES.len() * 3 * 3;
 
 fn make_9patch_coords(x_edges: [f32; 4], y_edges: [f32; 4]) -> [f32; FLOATS_PER_9PATCH] {
     let mut out_points = [0.0; FLOATS_PER_9PATCH];
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     for (i, out_points_chunk) in out_points
         .chunks_exact_mut(BASIC_SQUARE_POINTS.len())
         .enumerate()
@@ -691,6 +699,7 @@ fn make_9patch_coords(x_edges: [f32; 4], y_edges: [f32; 4]) -> [f32; FLOATS_PER_
 
 fn make_9patch_indices() -> [u8; INDICES_PER_9PATCH] {
     let mut out_indices = [0; SQUARE_INDICES.len() * 3 * 3];
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     for (i, out_indices_chunk) in out_indices
         .chunks_exact_mut(SQUARE_INDICES.len())
         .enumerate()

@@ -68,8 +68,8 @@ android {
             applicationIdSuffix = ""
             resValue("string", "app_name", "SPYmouse")
             buildConfigField("String", "APP_NAME", "\"SPYmouse\"")
-            versionName = "3.3.0"
-            versionCode = 30300
+            versionName = "3.4.0"
+            versionCode = 30400
             manifestPlaceholders["icon"] = "@mipmap/spymouse"
             buildConfigField("int", "APP_ICON", "R.mipmap.spymouse")
         }
@@ -77,8 +77,8 @@ android {
             applicationId = "com.ea.spymouse_test"
             applicationIdSuffix = ""
             resValue("string", "app_name", "SPYmouseTest")
-            versionName = if (spyMouseHiddenRoutes) "3.3.1" else "3.2.01"
-            versionCode = if (spyMouseHiddenRoutes) 30301 else 30201
+            versionName = if (spyMouseHiddenRoutes) "3.3.1" else "3.3.18"
+            versionCode = if (spyMouseHiddenRoutes) 30301 else 30318
             manifestPlaceholders["icon"] = "@mipmap/spymouse"
             buildConfigField("int", "APP_ICON", "R.mipmap.spymouse")
         }
@@ -141,9 +141,11 @@ android {
             java.srcDir("${rootDir.parentFile}/vendor/SDL/android-project/app/src/main/java")
             if (spyMouseAllLevels) {
                 assets.srcDir("${rootDir.parentFile}/.tools/${if (spyMouseHiddenRoutes) "hidden-routes-assets" else "all-levels-assets"}")
+                if (!spyMouseHiddenRoutes) assets.srcDir("${rootDir.parentFile}/.tools/clarity-assets")
             }
             if (spyMouseRelease) {
                 assets.srcDir("${rootDir.parentFile}/.tools/release-assets")
+                assets.srcDir("${rootDir.parentFile}/.tools/clarity-assets")
             }
         }
     }

@@ -94,10 +94,16 @@ fn update(env: &mut Environment, this: MutPtr<u8>, delta: i32) {
         let path = crate::paths::user_data_base_path().join("touchHLE_preview.reply");
         if let Ok(reply) = std::fs::read_to_string(&path) {
             let _ = std::fs::remove_file(path);
-            let start = reply.trim() == format!("{}\tstart", pending.token);
-            let cancel = reply.trim() == format!("{}\tcancel", pending.token);
+            let reply = reply.trim();
+            let audible = reply.ends_with("\tsound");
+            let action = reply.strip_suffix("\tsound").unwrap_or(reply);
+            let start = action == format!("{}\tstart", pending.token);
+            let cancel = action == format!("{}\tcancel", pending.token);
             if start || cancel {
                 env.framework_state.spymouse_preview.pending = None;
+                if audible && this.to_bits() == pending.scene {
+                    play_preview_click(env, pending.item);
+                }
                 if start && this.to_bits() == pending.scene
                     && selected(env, pending.scene).is_some_and(|(node, level, _)| node == pending.node && level == pending.level)
                 {
@@ -112,11 +118,25 @@ fn update(env: &mut Environment, this: MutPtr<u8>, delta: i32) {
     let original = env.framework_state.spymouse_preview.update.unwrap();
     let _: () = original.call_from_host(env, (this, delta));
 }
+fn play_preview_click(env: &mut Environment, item: u32) {
+    // Mirror GuiButton::mouseEvent 0x1d74b2..0x1d74ee, not its scene event.
+    // Original scene Play is resumed below without re-running mouseEvent,
+    // so this does not duplicate the click. ManagerSound retains SFX settings.
+    let sound = word(env, item + 0x94) as i32;
+    if sound == -2 { return; }
+    let sound = if sound == -1 { word(env, 0x5f1600) as i32 } else { sound };
+    let slot = word(env, 0x5669b4);
+    if slot < env.mem.null_segment_size() { return; }
+    let manager = word(env, slot);
+    if manager < env.mem.null_segment_size() { return; }
+    let _: () = guest(0x136908).call_from_host(env, (MutPtr::<u8>::from_bits(manager), sound, false));
+}
 fn jump(at: u32) -> [u8;8] {
     let mut code = [0xdf,0xf8,0,0xf0,0,0,0,0]; code[4..].copy_from_slice(&at.to_le_bytes()); code
 }
 pub fn install(env: &mut Environment) {
     if env.bundle.bundle_identifier() != "com.ea.spymouse.ipad.inc" { return; }
+    if env.mem.bytes_at(ConstPtr::<u8>::from_bits(0x1d74ee),4) != [0x5f,0xf7,0x0b,0xfa] { return; }
     let prefix = [0xf0,0xb5,0x03,0xaf,0x2d,0xe9,0x00,0x0d];
     for at in [0x15baf8, 0x15c0c4] {
         if env.mem.bytes_at(ConstPtr::<u8>::from_bits(at),8) != prefix { return; }

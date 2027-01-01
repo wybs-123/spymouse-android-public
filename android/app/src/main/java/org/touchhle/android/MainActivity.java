@@ -174,7 +174,24 @@ public class MainActivity extends SDLActivity {
                 }
             }
             try (java.io.FileOutputStream output = new java.io.FileOutputStream(new File(base, "touchHLE_options.txt"))) {
-                output.write(("com.ea.spymouse.ipad.inc: --landscape-left --viewport-fit --scale-hack=2 --fps-limit=60 --print-fps\n").getBytes("UTF-8"));
+                // Test-only opt-in sentinel; no system settings or save edits.
+                boolean trace = BuildConfig.SPY_MOUSE_ALL_LEVELS
+                        && new File(base, "enable-present-trace").isFile();
+                boolean textureTrace = BuildConfig.SPY_MOUSE_ALL_LEVELS
+                        && new File(base, "enable-texture-trace").isFile();
+                boolean releaseHd = BuildConfig.SPY_MOUSE_BUNDLED && !BuildConfig.SPY_MOUSE_ALL_LEVELS;
+                boolean worldHd = releaseHd || (BuildConfig.SPY_MOUSE_ALL_LEVELS
+                        && new File(base, "enable-world06-hd").isFile());
+                boolean playerHd = releaseHd || (BuildConfig.SPY_MOUSE_ALL_LEVELS
+                        && new File(base, "enable-player-hd").isFile());
+                boolean roomHd = releaseHd || (BuildConfig.SPY_MOUSE_ALL_LEVELS
+                        && new File(base, "enable-room-hd").isFile());
+                output.write(("com.ea.spymouse.ipad.inc: --landscape-left --viewport-fit --scale-hack=2 --fps-limit=60 --print-fps"
+                        + (trace ? " --trace-present" : "")
+                        + (textureTrace ? " --trace-textures" : "")
+                        + (worldHd ? " --spymouse-world06-hd" : "")
+                        + (playerHd ? " --spymouse-player-hd" : "")
+                        + (roomHd ? " --spymouse-room-hd" : "") + "\n").getBytes("UTF-8"));
             }
         } catch (Exception error) {
             throw new IllegalStateException("Cannot prepare bundled game resources", error);
@@ -287,12 +304,12 @@ public class MainActivity extends SDLActivity {
         String request = consumeOfflineRequest("touchHLE_preview.request");
         if (request == null) return;
         if (goalPreview == null) {
-            goalPreview = new GoalPreview(this, (token, start) -> {
+            goalPreview = new GoalPreview(this, (token, start, audible) -> {
                 File base = getExternalFilesDir(null);
                 if (base == null) return;
                 File temp = new File(base, "touchHLE_preview.reply.tmp");
                 try (java.io.FileOutputStream output = new java.io.FileOutputStream(temp)) {
-                    output.write((token + "\t" + (start ? "start" : "cancel")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    output.write((token + "\t" + (start ? "start" : "cancel") + (audible ? "\tsound" : "")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     output.getFD().sync();
                     android.system.Os.rename(temp.getAbsolutePath(), new File(base,"touchHLE_preview.reply").getAbsolutePath());
                 } catch (Exception error) { Log.e(TAG,"Cannot answer goal preview",error); }

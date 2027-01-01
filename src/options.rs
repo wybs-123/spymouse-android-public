@@ -60,6 +60,11 @@ pub struct Options {
     pub preferred_languages: Option<Vec<String>>,
     pub headless: bool,
     pub print_fps: bool,
+    pub trace_present: bool,
+    pub trace_textures: bool,
+    pub world06_hd: bool,
+    pub player_hd: bool,
+    pub room_hd: bool,
     pub fps_limit: Option<f64>,
     pub force_composition: bool,
     pub viewport_mode: ViewportMode,
@@ -94,6 +99,11 @@ impl Default for Options {
             preferred_languages: None,
             headless: false,
             print_fps: false,
+            trace_present: false,
+            trace_textures: false,
+            world06_hd: false,
+            player_hd: false,
+            room_hd: false,
             fps_limit: Some(60.0), // Original iPhone is 60Hz and uses v-sync,
             force_composition: false,
             viewport_mode: ViewportMode::Fit,
@@ -237,6 +247,16 @@ impl Options {
             self.popup_errors = false;
         } else if arg == "--print-fps" {
             self.print_fps = true;
+        } else if arg == "--trace-present" {
+            self.trace_present = true;
+        } else if arg == "--trace-textures" {
+            self.trace_textures = true;
+        } else if arg == "--spymouse-world06-hd" {
+            self.world06_hd = true;
+        } else if arg == "--spymouse-player-hd" {
+            self.player_hd = true;
+        } else if arg == "--spymouse-room-hd" {
+            self.room_hd = true;
         } else if let Some(value) = arg.strip_prefix("--fps-limit=") {
             if value == "off" {
                 self.fps_limit = None;

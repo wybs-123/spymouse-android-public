@@ -3,7 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-//! touchHLE is a high-level emulator (HLE) for iPhone OS applications.
+//! touchHLE is a high-level emulator (HLE) for early iOS apps.
 //!
 //! In various places, the terms "guest" and "host" are used to distinguish
 //! between the emulated application (the "guest") and the emulator itself (the
@@ -37,7 +37,14 @@ mod environment;
 mod font;
 mod frame_pacing;
 mod texture_reuse;
+mod texture_trace;
+mod world_hd;
+mod world_hd_cache;
+mod world_hd_layout;
 mod frame_timing;
+mod present_trace;
+mod present_trace_runtime;
+mod present_route;
 mod frameworks;
 mod fs;
 mod gdb;
