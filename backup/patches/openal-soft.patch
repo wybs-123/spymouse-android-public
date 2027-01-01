@@ -1,0 +1,15 @@
+diff --git a/alc/backends/opensl.cpp b/alc/backends/opensl.cpp
+index b3c90880e..720d3a477 100644
+--- a/alc/backends/opensl.cpp
++++ b/alc/backends/opensl.cpp
+@@ -619,7 +619,9 @@ void OpenSLPlayback::stop()
+         } while(SL_RESULT_SUCCESS == result && state.count > 0);
+         PRINTERR(result, "bufferQueue->GetState");
+ 
+-        mRing.reset();
++        // alcDeviceResumeSOFT calls start() without reset(). Keep the storage
++        // alive across stop/start; start() resets its read/write positions.
++        // Device reconfiguration and destruction still release the storage.
+     }
+ }
+ 

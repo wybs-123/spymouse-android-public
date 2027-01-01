@@ -1,0 +1,41 @@
+diff --git a/android-project/app/src/main/java/org/libsdl/app/HIDDeviceManager.java b/android-project/app/src/main/java/org/libsdl/app/HIDDeviceManager.java
+index cf3c9267f..bfe80c8bb 100644
+--- a/android-project/app/src/main/java/org/libsdl/app/HIDDeviceManager.java
++++ b/android-project/app/src/main/java/org/libsdl/app/HIDDeviceManager.java
+@@ -60,6 +60,7 @@ public class HIDDeviceManager {
+     private Handler mHandler;
+     private BluetoothManager mBluetoothManager;
+     private List<BluetoothDevice> mLastBluetoothDevices;
++    private boolean mNativeCallbacksRegistered = false;
+ 
+     private final BroadcastReceiver mUsbBroadcast = new BroadcastReceiver() {
+         @Override
+@@ -105,7 +106,15 @@ public class HIDDeviceManager {
+     private HIDDeviceManager(final Context context) {
+         mContext = context;
+ 
+-        HIDDeviceRegisterCallback();
++        try {
++            HIDDeviceRegisterCallback();
++            mNativeCallbacksRegistered = true;
++        } catch (UnsatisfiedLinkError error) {
++            // touchHLE's Android SDL build can intentionally omit HIDAPI. In that
++            // configuration touch input still works, so keep starting without
++            // optional USB/Bluetooth controller callbacks.
++            Log.w(TAG, "HIDAPI native callbacks are unavailable; controller support is disabled", error);
++        }
+ 
+         mSharedPreferences = mContext.getSharedPreferences("hidapi", Context.MODE_PRIVATE);
+         mIsChromebook = mContext.getPackageManager().hasSystemFeature("org.chromium.arc.device_management");
+@@ -515,7 +524,10 @@ public class HIDDeviceManager {
+             }
+             mDevicesById.clear();
+             mBluetoothDevices.clear();
+-            HIDDeviceReleaseCallback();
++            if (mNativeCallbacksRegistered) {
++                HIDDeviceReleaseCallback();
++                mNativeCallbacksRegistered = false;
++            }
+         }
+     }
+ 
