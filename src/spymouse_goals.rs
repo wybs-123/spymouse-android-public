@@ -46,6 +46,7 @@ const METRICS: [&str; 30] = [
 #[derive(Default)]
 pub struct State {
     render_original: Option<GuestFunction>,
+    timer_original: Option<GuestFunction>,
     busy: bool,
     sampled: Option<Instant>,
     published: Option<Instant>,
@@ -75,6 +76,41 @@ fn integer(env: &Environment, address: u32) -> Option<i32> {
 fn name(env: &Environment, address: u32) -> Option<&str> {
     let raw = bytes(env, address, 96)?;
     std::str::from_utf8(&raw[..raw.iter().position(|&c| c == 0)?]).ok()
+}
+
+fn historical_goals(env: &Environment, level: i32) -> [bool; 3] {
+    let read = || -> Option<[bool; 3]> {
+        let profile = word(env, 0x5fbee0)?;
+        let count = integer(env, profile.checked_add(0x1e0)?)?;
+        if !(1..=1024).contains(&count) || !(0..count).contains(&level) { return None; }
+        let records = word(env, profile.checked_add(0x1e4)?)?;
+        let record = records.checked_add(level as u32 * 0x168)?;
+        let data = bytes(env, record, 0x168)?;
+        Some(std::array::from_fn(|i| data[0x134 + 24 * i] != 0))
+    };
+    read().unwrap_or([false; 3])
+}
+
+// Keep the original formatter and clock. Only the in-game HUD caller loses
+// its final :centiseconds suffix; results and achievement timing are untouched.
+fn format_hud_time(env: &mut Environment, this: MutPtr<u8>, elapsed: i32) -> MutPtr<u8> {
+    let hud = env.cpu.regs()[crate::cpu::Cpu::LR] == 0xfe2fb;
+    let original = env.framework_state.spymouse_goals.timer_original.unwrap();
+    let result: MutPtr<u8> = original.call_from_host(env, (this, elapsed));
+    if hud && elapsed >= 0 {
+        if let Some(buffer) = word(env, this.to_bits().saturating_add(8)) {
+            // Original format is UTF-32 %02d:%02d:%02d; allow long minutes.
+            for i in 0..24u32 {
+                if word(env, buffer.saturating_add(i * 4)) == Some(0) {
+                    if i >= 8 && word(env, buffer + (i - 3) * 4) == Some(':' as u32) {
+                        env.mem.write(MutPtr::<u32>::from_bits(buffer + (i - 3) * 4), 0);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    result
 }
 
 fn sample(env: &Environment, level: i32) -> ([Option<Goal>; 3], [Option<DisplayState>; 3]) {
@@ -301,6 +337,9 @@ fn observe(env: &mut Environment, this: MutPtr<u8>) {
         return;
     };
     let (goals, display) = sample(env, level);
+    // Re-read on every sample, including restarting the same level and
+    // entering through paths other than the map preview. Never write saves.
+    let historical = historical_goals(env, level);
     if goals.iter().all(Option::is_none) {
         publish(env, String::new());
         return;
@@ -317,12 +356,12 @@ fn observe(env: &mut Environment, this: MutPtr<u8>) {
     let state = &env.framework_state.spymouse_goals;
     let mut fields = Vec::new();
     for index in 0..3 {
-        let mark = match display[index] {
+        let mark = if historical[index] && goals[index].is_some() { "H" } else { match display[index] {
             Some(DisplayState::Failed) => "F",
             Some(DisplayState::Achieved) => "A",
             Some(DisplayState::Pending) => "P",
             None => "-",
-        };
+        }};
         fields.push(format!(
             "{mark}:{}",
             goals[index].map_or(-1, |g| g.first.kind)
@@ -383,4 +422,16 @@ pub fn install(env: &mut Environment) {
         .copy_from_slice(&jump(target.addr_with_thumb_bit()));
     env.cpu.invalidate_cache_range(HUD, 8);
     log!("Installed text goal sidebar observer; original input untouched");
+    let timer_prefix = [0xb0, 0xb5, 0x02, 0xaf, 0x81, 0xb0, 0x04, 0x46];
+    if bytes(env, 0x21cdf8, 8) == Some(timer_prefix.as_slice()) {
+        let trampoline: MutPtr<u8> = env.mem.alloc(16).cast();
+        env.mem.bytes_at_mut(trampoline, 8).copy_from_slice(&timer_prefix);
+        env.mem.bytes_at_mut(trampoline + 8, 8).copy_from_slice(&jump(0x21ce01));
+        env.framework_state.spymouse_goals.timer_original = Some(guest(trampoline.to_bits()));
+        let target = env.dyld.create_guest_function(&mut env.mem, "spy_hud_seconds",
+            &(format_hud_time as fn(&mut Environment, _, _) -> _));
+        env.mem.bytes_at_mut(MutPtr::from_bits(0x21cdf8), 8)
+            .copy_from_slice(&jump(target.addr_with_thumb_bit()));
+        env.cpu.invalidate_cache_range(0x21cdf8, 8);
+    }
 }

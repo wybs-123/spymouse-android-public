@@ -13,6 +13,23 @@ pub struct State {
 fn word(env: &Environment, at: u32) -> u32 { env.mem.read(ConstPtr::<u32>::from_bits(at)) }
 fn byte(env: &Environment, at: u32) -> u8 { env.mem.read(ConstPtr::<u8>::from_bits(at)) }
 fn guest(at: u32) -> GuestFunction { GuestFunction::from_addr_with_thumb_bit(at | 1) }
+fn level_title(env: &Environment, record: u32) -> String {
+    // levelSortName at 0x222790 reads LevelInfo +0x14 and resolves it
+    // through ManagerStrings (global 0x5fbed8), whose table is UTF-32.
+    let id = word(env, record + 0x14);
+    let manager = word(env, 0x5fbed8);
+    if id >= 0x76b || manager < env.mem.null_segment_size() { return String::new(); }
+    let ptr = word(env, manager + 4 + id * 4);
+    if ptr < env.mem.null_segment_size() || ptr.checked_add(4096).is_none() { return String::new(); }
+    let mut title = String::new();
+    for offset in (0..4096).step_by(4) {
+        let cp = word(env, ptr + offset);
+        if cp == 0 { return title.replace(['\t','\r','\n'], " "); }
+        let Some(c) = char::from_u32(cp) else { return String::new(); };
+        title.push(c);
+    }
+    String::new()
+}
 fn selected(env: &Environment, scene: u32) -> Option<(i32, i32, u32)> {
     let node = word(env, scene + 0x159c0) as i32;
     if !(0..32).contains(&node) { return None; }
@@ -61,6 +78,7 @@ fn event(env: &mut Environment, this: MutPtr<u8>, kind: u32, item: MutPtr<u8>) {
                 fields.push(if (0..30).contains(&goal) { text.clone() } else { String::new() });
             }
             fields.push(if boss { "B" } else { "N" }.to_string());
+            fields.push(level_title(env, record));
             if write_request(&fields.join("\t")).is_ok() {
                 env.framework_state.spymouse_preview.pending = Some(Pending { scene, item:item.to_bits(), node, level, token });
                 log!("Goal preview v8 opened: level {level}, node {node}, token {token}, record kind {record_kind}, boss {boss}; no level boot");

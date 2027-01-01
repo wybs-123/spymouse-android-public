@@ -30,6 +30,17 @@ import java.io.File;
  */
 
 public class MainActivity extends SDLActivity {
+    // Both SDL and the Java overlays use this API: isolate diagnostic saves,
+    // extracted resources and request files without moving/deleting old data.
+    @Override public File getExternalFilesDir(String type) {
+        File base = super.getExternalFilesDir(type);
+        if (base == null || !BuildConfig.SPY_MOUSE_HIDDEN_ROUTES) return base;
+        File isolated = new File(base, "hidden-routes-v1");
+        if (!isolated.isDirectory() && !isolated.mkdirs()) {
+            throw new IllegalStateException("Cannot create isolated route-test storage");
+        }
+        return isolated;
+    }
     private static final String TAG = "touchHLE";
     private static final int COMMAND_PLAY_MOVIE = COMMAND_USER + 1;
     private static final int COMMAND_STOP_MOVIE = COMMAND_USER + 2;

@@ -5,7 +5,7 @@ import android.animation.ValueAnimator;
 import android.graphics.*;
 import android.text.*;
 import android.view.*;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 
 /** Modal preview using the original iPad pause backing and achievement badges. */
 final class GoalPreview extends View {
@@ -43,16 +43,16 @@ final class GoalPreview extends View {
     }
     void show(String payload) {
         String[] next = payload.split("\t", -1);
-        if (next.length != 7 && next.length != 8) return;
+        if (next.length != 7 && next.length != 8 && next.length != 9) return;
         stopEntrance();
-        token=next[0]; fields=next; pressed=0; boss=next.length==8 && "B".equals(next[7]);
+        token=next[0]; fields=next; pressed=0; boss=next.length>=8 && "B".equals(next[7]);
         android.util.Log.i("GoalPreview","Preview fields="+next.length+", boss="+boss+", token="+token);
         setContentDescription(boss?"Boss 关卡预览，左上返回，底部进入游戏":"关卡成就预览，左上返回，底部进入游戏");
         entrance=0;
         setVisibility(VISIBLE); bringToFront(); requestFocus(); invalidate();
         entranceAnimator=ValueAnimator.ofFloat(0,1);
-        entranceAnimator.setDuration(260);
-        entranceAnimator.setInterpolator(new DecelerateInterpolator(1.5f));
+        entranceAnimator.setDuration(420);
+        entranceAnimator.setInterpolator(new OvershootInterpolator(1.8f));
         entranceAnimator.addUpdateListener(a->{entrance=(float)a.getAnimatedValue();invalidate();});
         entranceAnimator.start();
     }
@@ -70,17 +70,18 @@ final class GoalPreview extends View {
     }
     @Override protected void onDraw(Canvas c) {
         if(fields==null)return;
-        c.drawColor(Color.argb(Math.round(136*entrance),0,0,0));
-        scale=Math.min(getWidth()/600f,getHeight()/650f);
+        c.drawColor(Color.argb(Math.round(136*Math.max(0,Math.min(1,entrance))),0,0,0));
+        scale=0.8f*Math.min(getWidth()/600f,getHeight()/650f)*Math.max(0.01f,entrance);
         left=(getWidth()-512*scale)/2; top=(getHeight()-548*scale)/2;
-        // Slide from above the window; use the same offset for touch coordinates.
-        top-=(1-entrance)*(top+548*scale);
+        // Centered pop/overshoot/settle; touch uses the identical transform.
         c.save();c.translate(left,top);c.scale(scale,scale);
         if(backing!=null)c.drawBitmap(backing,null,new RectF(0,0,512,548),paint);
         Bitmap backImage=pressed==2 && backOver!=null?backOver:back;
         if(backImage!=null)c.drawBitmap(backImage,null,backRect,paint);
         text.setTextSize(32);text.setColor(0xfffff7df);
-        String title=boss?"Boss 挑战":"关卡成就";
+        String title=fields.length>=9 && !fields[8].isEmpty()?fields[8]:"关卡";
+        // Keep long localized names clear of the separate back button.
+        if(text.measureText(title)>300) text.setTextSize(32*300/text.measureText(title));
         c.drawText(title,256-text.measureText(title)/2,94,text);
         if(boss && mapNodes!=null) {
             // Original map_nodes atlas: eight 74 x 46 cells; cell 4 is the boss button.

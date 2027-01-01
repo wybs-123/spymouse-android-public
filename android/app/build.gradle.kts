@@ -10,6 +10,8 @@ import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
 
 val spyMouseAllLevels = providers.gradleProperty("spyMouseAllLevels").orNull == "true"
 val spyMouseRelease = providers.gradleProperty("spyMouseRelease").orNull == "true"
+val spyMouseHiddenRoutes = providers.gradleProperty("spyMouseHiddenRoutes").orNull == "true"
+require(!spyMouseHiddenRoutes || (spyMouseAllLevels && !spyMouseRelease)) { "Hidden-route diagnostics require test mode" }
 require(!(spyMouseAllLevels && spyMouseRelease)) { "Test and production modes are mutually exclusive" }
 
 plugins {
@@ -59,14 +61,15 @@ android {
         buildConfigField("int", "APP_ICON", join("R.drawable.icon", "_", branding.lowercase()))
         versionName = join(getTouchHLEVersionName(), " ", branding)
         buildConfigField("boolean", "SPY_MOUSE_ALL_LEVELS", spyMouseAllLevels.toString())
+        buildConfigField("boolean", "SPY_MOUSE_HIDDEN_ROUTES", spyMouseHiddenRoutes.toString())
         buildConfigField("boolean", "SPY_MOUSE_BUNDLED", (spyMouseAllLevels || spyMouseRelease).toString())
         if (spyMouseRelease) {
             applicationId = "com.ea.spymouse_na"
             applicationIdSuffix = ""
             resValue("string", "app_name", "SPYmouse")
             buildConfigField("String", "APP_NAME", "\"SPYmouse\"")
-            versionName = "3.2.0"
-            versionCode = 30200
+            versionName = "3.3.0"
+            versionCode = 30300
             manifestPlaceholders["icon"] = "@mipmap/spymouse"
             buildConfigField("int", "APP_ICON", "R.mipmap.spymouse")
         }
@@ -74,8 +77,8 @@ android {
             applicationId = "com.ea.spymouse_test"
             applicationIdSuffix = ""
             resValue("string", "app_name", "SPYmouseTest")
-            versionName = "3.0.211"
-            versionCode = 30041
+            versionName = if (spyMouseHiddenRoutes) "3.3.1" else "3.2.01"
+            versionCode = if (spyMouseHiddenRoutes) 30301 else 30201
             manifestPlaceholders["icon"] = "@mipmap/spymouse"
             buildConfigField("int", "APP_ICON", "R.mipmap.spymouse")
         }
@@ -137,7 +140,7 @@ android {
         getByName("main") {
             java.srcDir("${rootDir.parentFile}/vendor/SDL/android-project/app/src/main/java")
             if (spyMouseAllLevels) {
-                assets.srcDir("${rootDir.parentFile}/.tools/all-levels-assets")
+                assets.srcDir("${rootDir.parentFile}/.tools/${if (spyMouseHiddenRoutes) "hidden-routes-assets" else "all-levels-assets"}")
             }
             if (spyMouseRelease) {
                 assets.srcDir("${rootDir.parentFile}/.tools/release-assets")

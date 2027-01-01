@@ -93,7 +93,9 @@ final class GoalSidebar extends View {
             int kind;
             try { kind = Integer.parseInt(marker[1]); } catch (NumberFormatException error) { continue; }
             if (kind < 0 || kind >= 30) continue;
-            if ("F".equals(state)) {
+            if ("H".equals(state)) {
+                text.setColor(0xffff6938);
+            } else if ("F".equals(state)) {
                 text.setColor(0xffffaa79);
             } else if ("A".equals(state)) {
                 text.setColor(0xffffd75d);
@@ -102,7 +104,7 @@ final class GoalSidebar extends View {
             }
             float iconSize = 28 * scale;
             float labelWidth = iconSize + 8 * scale;
-            Bitmap icon = icons[kind]["A".equals(state) ? 1 : 0];
+            Bitmap icon = icons[kind][("A".equals(state) || "H".equals(state)) ? 1 : 0];
             if (icon != null) {
                 float ratio = Math.min(iconSize / icon.getWidth(), iconSize / icon.getHeight());
                 float iw = icon.getWidth() * ratio, ih = icon.getHeight() * ratio;
@@ -113,7 +115,8 @@ final class GoalSidebar extends View {
                 canvas.drawText("×", x + iconSize - 7 * scale, y + iconSize, text);
             }
             int bodyWidth = Math.max(1, width - (int) Math.ceil(labelWidth));
-            StaticLayout body = new StaticLayout(fields[i * 2 + 1], text,
+            String description = ("H".equals(state) ? "已完成 · " : "") + fields[i * 2 + 1];
+            StaticLayout body = new StaticLayout(description, text,
                     bodyWidth, Layout.Alignment.ALIGN_NORMAL, 1.15f, 0, false);
             canvas.save();
             canvas.translate(x + labelWidth, y);
